@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assurance!</title>
+<style>
+  :root { --bg:#cfe9ff; --ink:#27305a; --button:#ff5c8a; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; min-height:100dvh; overflow:hidden;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:28px;
+    background:var(--bg); color:var(--ink);
+    font-family:ui-rounded,"Nunito","Trebuchet MS",sans-serif; text-align:center;
+  }
+  h1 { margin:0; position:relative; z-index:2; }
+  #stage { position:relative; }
+  #pet {
+    position:relative; z-index:1; display:block; padding:0; border:0; background:none;
+    cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+  }
+  #petImg {
+    display:block; width:var(--size); height:var(--size); object-fit:contain;
+    pointer-events:none; user-select:none;
+  }
+  #bloom {
+    position:absolute; left:50%; top:50%; width:200%; aspect-ratio:1; border-radius:50%;
+    translate:-50% -50%; scale:0; opacity:0; pointer-events:none;
+    background:repeating-conic-gradient(#3ddbff 0 15deg,#ff6fb5 15deg 30deg,#6ee7f9 30deg 45deg,#eaff94 45deg 60deg);
+    -webkit-mask:radial-gradient(closest-side,#000 25%,transparent);
+    mask:radial-gradient(closest-side,#000 25%,transparent);
+    transition:scale .7s cubic-bezier(.2,1.6,.4,1), opacity .4s;
+    animation:spin 12s linear infinite;
+  }
+  .special #bloom { scale:1; opacity:1; }
+  @keyframes spin { to { rotate:360deg; } }
+  .particle { position:fixed; z-index:3; pointer-events:none; object-fit:contain; }
+  .btn {
+    position:relative; z-index:2; border:0; border-radius:99px; padding:14px 28px;
+    background:var(--button); color:#fff; font:bold 1.1rem inherit; font-family:inherit; cursor:pointer;
+  }
+  #openBtn { visibility:hidden; }
+  .special #openBtn { visibility:visible; }
+  dialog { border:0; border-radius:24px; padding:28px; width:min(90vw,360px); text-align:center; color:var(--ink); }
+  dialog::backdrop { background:rgba(20,20,50,.5); }
+  dialog p { font-size:1.15rem; white-space:pre-line; }
+
+  /* Edit mode (only visible with ?edit in the address) */
+  #editToggle {
+    position:fixed; right:14px; bottom:14px; z-index:10; width:48px; height:48px; border:0;
+    border-radius:50%; background:var(--ink); color:#fff; font-size:1.4rem; cursor:pointer;
+  }
+  #editPanel {
+    position:fixed; right:14px; bottom:72px; z-index:10; width:min(86vw,260px); padding:16px;
+    border-radius:18px; background:#fff; box-shadow:0 8px 30px rgba(0,0,0,.25);
+    display:none; flex-direction:column; gap:8px;
+  }
+  #editPanel.open { display:flex; }
+  #editPanel h2 { margin:0 0 4px; font-size:1rem; }
+  #editPanel button {
+    border:0; border-radius:12px; padding:10px; background:#eef2ff; color:var(--ink);
+    font:inherit; font-weight:bold; cursor:pointer;
+  }
+  #editPanel button.main { background:var(--button); color:#fff; }
+  #editStatus { margin:0; min-height:1.2em; font-size:.85rem; }
+
+  @media (prefers-reduced-motion:reduce) { #bloom { animation:none; } }
+</style>
+</head>
+<body>
+
+<h1 id="title"></h1>
+<div id="stage">
+  <div id="bloom"></div>
+  <button id="pet" aria-label="Pet"><img id="petImg" alt=""></button>
+</div>
+<button class="btn" id="openBtn"></button>
+
+<dialog id="popup">
+  <p id="message"></p>
+  <button class="btn" id="closeBtn">Close</button>
+</dialog>
+
+<button id="editToggle" aria-label="Edit images" hidden>✏️</button>
+<div id="editPanel">
+  <h2>Edit images</h2>
+  <button class="main" id="chgNormal">Change main image</button>
+  <button id="chgSpecial">Change happy image</button>
+  <button id="previewBtn">Preview happy / normal</button>
+  <button id="resetBtn">Reset to default</button>
+  <p id="editStatus"></p>
+</div>
+
+<script>
+// ========= TEMPLATE IMAGES (drawn in code, no files needed) =========
+const svg = body => "data:image/svg+xml," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">${body}</svg>`);
+
+const TEMPLATE = {
+  normal: svg(`
+    <polygon points="40,80 50,20 90,55" fill="#f4a259"/>
+    <polygon points="160,80 150,20 110,55" fill="#f4a259"/>
+    <polygon points="52,66 56,38 76,56" fill="#ffc8d8"/>
+    <polygon points="148,66 144,38 124,56" fill="#ffc8d8"/>
+    <ellipse cx="100" cy="115" rx="68" ry="60" fill="#f4a259"/>
+    <circle cx="75" cy="105" r="9" fill="#27305a"/><circle cx="125" cy="105" r="9" fill="#27305a"/>
+    <circle cx="78" cy="102" r="3" fill="#fff"/><circle cx="128" cy="102" r="3" fill="#fff"/>
+    <polygon points="92,125 108,125 100,135" fill="#ff5c8a"/>
+    <path d="M100 135 Q90 148 80 140 M100 135 Q110 148 120 140" fill="none" stroke="#27305a" stroke-width="3" stroke-linecap="round"/>
+    <g stroke="#27305a" stroke-width="2.5" stroke-linecap="round">
+      <line x1="30" y1="120" x2="62" y2="126"/><line x1="30" y1="136" x2="62" y2="132"/>
+      <line x1="170" y1="120" x2="138" y2="126"/><line x1="170" y1="136" x2="138" y2="132"/>
+    </g>`),
+  special: svg(`
+    <polygon points="40,80 50,20 90,55" fill="#f4a259"/>
+    <polygon points="160,80 150,20 110,55" fill="#f4a259"/>
+    <polygon points="52,66 56,38 76,56" fill="#ffc8d8"/>
+    <polygon points="148,66 144,38 124,56" fill="#ffc8d8"/>
+    <ellipse cx="100" cy="115" rx="68" ry="60" fill="#f4a259"/>
+    <path d="M64 108 Q75 92 86 108 M114 108 Q125 92 136 108" fill="none" stroke="#27305a" stroke-width="5" stroke-linecap="round"/>
+    <ellipse cx="62" cy="128" rx="11" ry="7" fill="#ff8fab" opacity=".7"/>
+    <ellipse cx="138" cy="128" rx="11" ry="7" fill="#ff8fab" opacity=".7"/>
+    <polygon points="92,123 108,123 100,133" fill="#ff5c8a"/>
+    <path d="M82 138 Q100 162 118 138 Z" fill="#c2335f" stroke="#27305a" stroke-width="3" stroke-linejoin="round"/>
+    <g stroke="#27305a" stroke-width="2.5" stroke-linecap="round">
+      <line x1="30" y1="120" x2="62" y2="126"/><line x1="30" y1="136" x2="62" y2="132"/>
+      <line x1="170" y1="120" x2="138" y2="126"/><line x1="170" y1="136" x2="138" y2="132"/>
+    </g>`),
+  heart: svg(`<path d="M100 175 C20 120 30 50 75 50 C90 50 100 62 100 70 C100 62 110 50 125 50 C170 50 180 120 100 175Z" fill="#ff5c8a"/>`),
+  sparkle: svg(`<path d="M100 15 Q108 92 185 100 Q108 108 100 185 Q92 108 15 100 Q92 92 100 15Z" fill="#ffd93d"/>`)
+};
+
+// ========= CHANGE THINGS HERE =========
+// To use your own pictures later, replace TEMPLATE.normal etc. with a file path like "images/cat.png"
+const CONFIG = {
+  title: "JANGAN CEMBERUT!",
+  normalImage:   "images/photo 15.jpeg",
+  specialImage:  "images/photo 14.jpeg",
+  particleImages: ["images/flower1.png", "images/flower2.webp"],
+
+  imageSize: "min(65vw, 300px)",
+  clicksNeeded: 10,          // clicks required...
+  withinSeconds: 5,          // ...within this many seconds
+  specialLastsSeconds: 0,    // 0 = stays forever
+
+  particlesPerClick: 20,
+  particleSize: 72,          // pixels
+
+  buttonText: "PESAN UNTUK KAMU!",
+  message: "YOU DID YOUR BEST!\n SUPER PROUD OF YOU MY SAYANG."
+};
+// ======================================
+
+const $ = id => document.getElementById(id);
+
+// Images you pick in edit mode are remembered in this browser only (nothing is downloaded or uploaded)
+const store = {
+  get(k) { try { return localStorage.getItem("pet:" + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("pet:" + k, v); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem("pet:" + k); } catch {} }
+};
+
+// Emoji stand-ins, used until your own images are added
+const emoji = e => "data:image/svg+xml," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text x="50" y="82" font-size="80" text-anchor="middle">${e}</text></svg>`);
+
+function load(path, backup, key) {
+  const saved = key && store.get(key);
+  const item = { src: saved || path };
+  if (!saved) {
+    const test = new Image();
+    test.onerror = () => { item.src = backup; refresh(); };
+    test.src = path;
+  }
+  return item;
+}
+
+let special = false, clicks = [], timer;
+const normal = load(CONFIG.normalImage, emoji("🐱"), "normal");
+const happy = load(CONFIG.specialImage, emoji("😻"), "special");
+const particles = CONFIG.particleImages.map((p, i) => load(p, emoji(["💖","✨"][i % 2])));
+
+function refresh() {
+  if (typeof particles === "undefined") return;
+  $("petImg").src = (special ? happy : normal).src;
+}
+
+$("title").textContent = CONFIG.title;
+$("openBtn").textContent = CONFIG.buttonText;
+$("message").textContent = CONFIG.message;
+document.documentElement.style.setProperty("--size", CONFIG.imageSize);
+refresh();
+
+function setSpecial(on) {
+  special = on;
+  document.body.classList.toggle("special", on);
+  refresh();
+}
+
+function burst(x, y) {
+  for (let i = 0; i < CONFIG.particlesPerClick; i++) {
+    const p = document.createElement("img");
+    p.className = "particle";
+    p.alt = "";
+    p.src = particles[Math.floor(Math.random() * particles.length)].src;
+    const s = CONFIG.particleSize;
+    Object.assign(p.style, { width: s+"px", height: s+"px", left: x-s/2+"px", top: y-s/2+"px" });
+    document.body.appendChild(p);
+    const angle = Math.random() * Math.PI * 2, dist = 80 + Math.random() * 100;
+    p.animate([
+      { transform: "translate(0,0) scale(.5)", opacity: 1 },
+      { transform: `translate(${Math.cos(angle)*dist}px, ${Math.sin(angle)*dist}px) rotate(${Math.random()*120-60}deg)`, opacity: 0 }
+    ], { duration: 800, easing: "ease-out" }).onfinish = () => p.remove();
+  }
+}
+
+$("pet").addEventListener("click", e => {
+  // Squish and bounce
+  $("petImg").animate([
+    { transform: "scale(1,1)" },
+    { transform: "scale(1.12,.82)" },
+    { transform: "scale(.94,1.08)" },
+    { transform: "scale(1,1)" }
+  ], { duration: 300 });
+  $("petImg").style.transformOrigin = "bottom";
+
+  // Keyboard clicks have no position, so use the centre
+  const box = $("pet").getBoundingClientRect();
+  burst(e.detail ? e.clientX : box.left + box.width/2,
+        e.detail ? e.clientY : box.top + box.height/2);
+
+  if (special) return;
+  const now = Date.now();
+  clicks = clicks.filter(t => now - t < CONFIG.withinSeconds * 1000);
+  clicks.push(now);
+  if (clicks.length >= CONFIG.clicksNeeded) {
+    clicks = [];
+    setSpecial(true);
+    if (CONFIG.specialLastsSeconds > 0) {
+      clearTimeout(timer);
+      timer = setTimeout(() => setSpecial(false), CONFIG.specialLastsSeconds * 1000);
+    }
+  }
+});
+
+$("openBtn").onclick = () => $("popup").showModal();
+$("closeBtn").onclick = () => $("popup").close();
+
+// ========= EDIT MODE =========
+// Open the page with ?edit at the end of the address (e.g. index.html?edit).
+// Visitors without ?edit never see the pencil button.
+if (/[?&]edit\b|#edit/.test(location.href)) {
+  $("editToggle").hidden = false;
+  const status = t => { $("editStatus").textContent = t; };
+
+  $("editToggle").onclick = () => $("editPanel").classList.toggle("open");
+
+  // Shrink the chosen picture (keeps transparency) so it stays small
+  function shrink(file, max = 700) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL("image/png"));
+      };
+      img.onerror = () => reject(new Error("bad image"));
+      img.src = url;
+    });
+  }
+
+  function pick(key, item, wantHappy) {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "image/*";
+    input.onchange = async () => {
+      const f = input.files[0];
+      if (!f) return;
+      try {
+        const url = await shrink(f);
+        item.src = url;
+        const saved = store.set(key, url);
+        setSpecial(wantHappy);
+        status(saved ? "Updated! Saved in this browser." : "Updated, but too big to remember after closing.");
+      } catch { status("That file couldn't be read as an image."); }
+    };
+    input.click();
+  }
+
+  $("chgNormal").onclick = () => pick("normal", normal, false);
+  $("chgSpecial").onclick = () => pick("special", happy, true);
+  $("previewBtn").onclick = () => setSpecial(!special);
+  $("resetBtn").onclick = () => { store.del("normal"); store.del("special"); location.reload(); };
+}
+</script>
+</body>
+</html>
